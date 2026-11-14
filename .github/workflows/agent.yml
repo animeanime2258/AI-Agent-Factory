@@ -1,0 +1,27 @@
+name: AI Agent Factory
+
+on:
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "Your software idea"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  manager:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start agent
+        env:
+          IDEA: ${{ inputs.idea }}
+        run: |
+          python -c 'import os; print("AI AGENT FACTORY STARTED"); print("Project idea:", os.environ["IDEA"])'
