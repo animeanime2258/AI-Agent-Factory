@@ -1,0 +1,31 @@
+name: Test Groq
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask Groq
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          code=$(curl -s -A "agent-factory" -o resp.json -D headers.txt -w "%{http_code}" \
+            https://api.groq.com/openai/v1/chat/completions \
+            -H "Authorization: Bearer $GROQ_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"model":"llama-3.3-70b-versatile","messages":[{"role":"user","content":"یک جمله کوتاه فارسی بگو."}],"max_tokens":100}')
+          echo "HTTP status: $code"
+          echo "--- limits ---"
+          grep -i "x-ratelimit" headers.txt || true
+          echo "--- answer ---"
+          if [ "$code" = "200" ]; then
+            jq -r '.choices[0].message.content' resp.json
+          else
+            cat resp.json
+            exit 1
+          fi
