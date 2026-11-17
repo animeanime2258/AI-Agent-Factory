@@ -24,7 +24,27 @@ jobs:
             echo "SOURCE: Factory run $RUNID"
           else
             echo "WARNING: using built-in sample page (Factory output not found)"
-            printf '%s\n' '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sample</title></head><body><h2>APK sample page</h2><p>localStorage test:</p><button onclick="localStorage.setItem(\"t\",Date.now());document.getElementById(\"o\").textContent=localStorage.getItem(\"t\")">save</button><p id="o"></p></body></html>' > in/index.html
+            cat > in/index.html <<'EOF'
+          <!doctype html>
+          <html lang="fa" dir="rtl">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>Sample</title>
+          </head>
+          <body>
+          <h2>APK sample page</h2>
+          <button id="b">save</button>
+          <p id="o"></p>
+          <script>
+          document.getElementById('b').addEventListener('click', function () {
+            localStorage.setItem('t', String(Date.now()));
+            document.getElementById('o').textContent = localStorage.getItem('t');
+          });
+          </script>
+          </body>
+          </html>
+          EOF
           fi
           echo "index.html size: $(wc -c < in/index.html) bytes"
 
@@ -115,6 +135,7 @@ jobs:
           import android.app.Activity;
           import android.os.Bundle;
           import android.webkit.WebSettings;
+          import android.webkit.WebChromeClient;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
 
@@ -129,6 +150,7 @@ jobs:
                   s.setJavaScriptEnabled(true);
                   s.setDomStorageEnabled(true);
                   web.setWebViewClient(new WebViewClient());
+                  web.setWebChromeClient(new WebChromeClient());
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
               }
