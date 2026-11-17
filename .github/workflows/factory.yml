@@ -53,8 +53,8 @@ jobs:
 
           html_ok() { grep -qi "</html>" "$1" && grep -qi "localStorage" "$1"; }
 
-          RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید کار کند."
-          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. $RULE"
+          RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید و داخل WebView کار کند."
+          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. قوانین اجباری: هرگز از prompt و confirm و alert استفاده نکن چون در WebView اندروید کار نمی‌کنند؛ ویرایش را داخل خود صفحه انجام بده (متن یادداشت به یک کادر متن تبدیل شود و دکمه‌های ذخیره و لغو داشته باشد). متن واردشده توسط کاربر را فقط با textContent در صفحه بگذار، نه innerHTML. شناسه هر یادداشت را به‌صورت رشته نگه دار. دکمه‌های ویرایش و حذف را با متن فارسی روشن در یک ردیف جدا زیر متن یادداشت بگذار تا روی متن نیفتند. $RULE"
 
           echo "===== Manager ====="
           call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. حداکثر ۱۵ خط. $RULE" "$IDEA" out/1-plan.md 1200
@@ -69,7 +69,7 @@ jobs:
 
           RESEARCH=$(head -c 1500 out/2-research.md)
           echo "===== Architect ====="
-          call_model "تو Architect Agent هستی. ساختار نهایی برنامه را به فارسی بنویس: فهرست فایل‌ها (فقط index.html)، بخش‌های صفحه، نام کلید localStorage، فهرست تابع‌های جاوااسکریپت با یک خط توضیح. حداکثر ۲۰ خط. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s\n\nگزارش:\n%s' "$IDEA" "$PLAN" "$RESEARCH")" out/3-architecture.md 1500
+          call_model "تو Architect Agent هستی. ساختار نهایی برنامه را به فارسی بنویس: فهرست فایل‌ها (فقط index.html)، بخش‌های صفحه، نام کلید localStorage، فهرست تابع‌های جاوااسکریپت با یک خط توضیح. حداکثر ۲۰ خط. ویرایش و حذف باید داخل خود صفحه باشند، نه با پنجره‌های prompt و confirm. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s\n\nگزارش:\n%s' "$IDEA" "$PLAN" "$RESEARCH")" out/3-architecture.md 1500
           cat out/3-architecture.md
           sleep 45
 
@@ -83,7 +83,7 @@ jobs:
             HTMLTXT=$(head -c 6000 out/index.html)
             echo "===== Tester (round $ROUND) ====="
             sleep 60
-            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده (مثل ویرایش یا حذف یا ذخیره)، باگ‌های جاوااسکریپت، و مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
+            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده (مثل ویرایش یا حذف یا ذخیره)، باگ‌های جاوااسکریپت، مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر، استفاده از prompt یا confirm یا alert، و درج متن کاربر با innerHTML. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
             cat "out/5-test-$ROUND.md"
             if head -c 30 "out/5-test-$ROUND.md" | grep -qiE '^[[:space:]]*OK'; then break; fi
             if [ "$ROUND" -ge 3 ]; then break; fi
@@ -114,6 +114,8 @@ jobs:
           grep -qi "</html>" out/index.html && echo "OK: closing html tag found" || echo "WARNING: no closing html tag (maybe truncated)"
           grep -qi "localStorage" out/index.html && echo "OK: uses localStorage" || echo "WARNING: no localStorage"
           if grep -Eqi "src=\"https?://|href=\"https?://" out/index.html; then echo "WARNING: external URL found"; else echo "OK: no external URLs"; fi
+          if grep -Eq "(^|[^A-Za-z.])(prompt|confirm|alert)\(" out/index.html; then echo "WARNING: prompt/confirm/alert used (may not work in the APK)"; else echo "OK: no prompt/confirm/alert"; fi
+          if grep -q "innerHTML" out/index.html; then echo "WARNING: innerHTML used"; else echo "OK: no innerHTML"; fi
 
       - name: Smoke test
         continue-on-error: true
