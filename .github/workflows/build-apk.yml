@@ -1,0 +1,166 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get index.html
+        run: |
+          mkdir -p in
+          RUNID=$(gh run list --workflow=factory.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId' || true)
+          echo "Latest successful Factory run: ${RUNID:-none}"
+          if [ -n "$RUNID" ] && gh run download "$RUNID" -n factory-output -D in && [ -s in/index.html ]; then
+            echo "SOURCE: Factory run $RUNID"
+          else
+            echo "WARNING: using built-in sample page (Factory output not found)"
+            printf '%s\n' '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sample</title></head><body><h2>APK sample page</h2><p>localStorage test:</p><button onclick="localStorage.setItem(\"t\",Date.now());document.getElementById(\"o\").textContent=localStorage.getItem(\"t\")">save</button><p id="o"></p></body></html>' > in/index.html
+          fi
+          echo "index.html size: $(wc -c < in/index.html) bytes"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Create Android project
+        run: |
+          mkdir -p apk/app/src/main/java/com/factory/app apk/app/src/main/assets
+          cp in/index.html apk/app/src/main/assets/index.html
+          cd apk
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FactoryApp"
+          include ":app"
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.factory.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.factory.app'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Factory App"
+                  android:allowBackup="false"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/factory/app/MainActivity.java <<'EOF'
+          package com.factory.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  web = new WebView(this);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  web.setWebViewClient(new WebViewClient());
+                  setContentView(web);
+                  web.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) {
+                      web.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+          }
+          EOF
+
+      - name: Install Android SDK parts
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: Build debug APK
+        working-directory: apk
+        run: gradle assembleDebug --no-daemon --console=plain
+
+      - name: Check APK
+        run: |
+          ls -l apk/app/build/outputs/apk/debug/
+          echo "APK size: $(wc -c < apk/app/build/outputs/apk/debug/app-debug.apk) bytes"
+
+      - name: Save APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-apk
+          path: apk/app/build/outputs/apk/debug/app-debug.apk
