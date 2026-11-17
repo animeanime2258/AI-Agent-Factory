@@ -13,19 +13,20 @@ permissions:
 jobs:
   factory:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       IDEA: ${{ inputs.idea }}
     steps:
-      - name: Manager and Researcher
+      - name: Run agents
         run: |
           mkdir -p out
           IDEA="${IDEA:0:500}"
 
           call_model() {
-            local system="$1" user="$2" outfile="$3"
-            jq -n --arg s "$system" --arg u "$user" \
-              '{model:"openai/gpt-oss-120b",reasoning_effort:"low",max_tokens:1500,messages:[{role:"system",content:$s},{role:"user",content:$u}]}' > req.json
+            local system="$1" user="$2" outfile="$3" maxtok="$4"
+            jq -n --arg s "$system" --arg u "$user" --argjson m "$maxtok" \
+              '{model:"openai/gpt-oss-120b",reasoning_effort:"low",max_tokens:$m,messages:[{role:"system",content:$s},{role:"user",content:$u}]}' > req.json
             for i in 1 2 3 4; do
               code=$(curl -s -A "agent-factory" -o resp.json -w "%{http_code}" \
                 https://api.groq.com/openai/v1/chat/completions \
@@ -37,24 +38,47 @@ jobs:
                 echo "Empty answer"; return 1
               fi
               echo "Attempt $i failed: HTTP $code"
-              if [ "$code" = "429" ]; then sleep 30; else cat resp.json; return 1; fi
+              if [ "$code" = "429" ] || [ "$code" = "413" ]; then sleep 35; else cat resp.json; return 1; fi
             done
             return 1
           }
 
-          RULE="قید ثابت پروژه: خروجی نهایی باید فقط یک وب‌اپ ایستا باشد (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، و کاملاً رایگان. ذخیره داده فقط با localStorage. پروژه باید روی مرورگر گوشی اندروید کار کند."
+          RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید کار کند."
 
           echo "===== Manager ====="
-          call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. فقط فارسی و حداکثر ۱۵ خط. $RULE" "$IDEA" out/plan.md
-          cat out/plan.md
+          call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. حداکثر ۱۵ خط. $RULE" "$IDEA" out/1-plan.md 1200
+          cat out/1-plan.md
+          sleep 25
 
-          sleep 20
-          PLAN=$(head -c 3000 out/plan.md)
-          USER2=$(printf 'ایده: %s\n\nبرنامه:\n%s' "$IDEA" "$PLAN")
-
+          PLAN=$(head -c 1500 out/1-plan.md)
           echo "===== Researcher ====="
-          call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) ساختار پیشنهادی صفحه‌ها و قابلیت‌ها و نحوه ذخیره داده با localStorage (فناوری را عوض نکن) ۳) ریسک‌ها. حداکثر ۲۵ خط. $RULE" "$USER2" out/research.md
-          cat out/research.md
+          call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) صفحه‌ها و قابلیت‌های پیشنهادی و نحوه ذخیره داده با localStorage (فناوری را عوض نکن) ۳) ریسک‌ها. حداکثر ۲۰ خط. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s' "$IDEA" "$PLAN")" out/2-research.md 1500
+          cat out/2-research.md
+          sleep 30
+
+          RESEARCH=$(head -c 1500 out/2-research.md)
+          echo "===== Architect ====="
+          call_model "تو Architect Agent هستی. ساختار نهایی برنامه را به فارسی بنویس: فهرست فایل‌ها (فقط index.html)، بخش‌های صفحه، نام کلید localStorage، فهرست تابع‌های جاوااسکریپت با یک خط توضیح. حداکثر ۲۰ خط. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s\n\nگزارش:\n%s' "$IDEA" "$PLAN" "$RESEARCH")" out/3-architecture.md 1500
+          cat out/3-architecture.md
+          sleep 45
+
+          ARCH=$(head -c 1500 out/3-architecture.md)
+          echo "===== Developer ====="
+          call_model "تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. $RULE" "$(printf 'ایده: %s\n\nمعماری:\n%s' "$IDEA" "$ARCH")" out/4-developer-raw.md 4000
+
+          python3 - <<'PY'
+          import re
+          t = open('out/4-developer-raw.md', encoding='utf-8').read()
+          m = re.search(r'```(?:html|HTML)?\s*\n(.*?)(```|\Z)', t, re.S)
+          html = m.group(1) if m else t
+          open('out/index.html', 'w', encoding='utf-8').write(html)
+          PY
+
+          echo "===== Sanity checks ====="
+          echo "size (bytes): $(wc -c < out/index.html)"
+          grep -qi "</html>" out/index.html && echo "OK: closing html tag found" || echo "WARNING: no closing html tag (maybe truncated)"
+          grep -qi "localStorage" out/index.html && echo "OK: uses localStorage" || echo "WARNING: no localStorage"
+          if grep -Eqi "src=\"https?://|href=\"https?://" out/index.html; then echo "WARNING: external URL found"; else echo "OK: no external URLs"; fi
 
       - name: Save outputs
         if: always()
