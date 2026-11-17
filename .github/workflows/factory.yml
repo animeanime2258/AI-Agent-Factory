@@ -1,0 +1,65 @@
+name: Factory
+
+on:
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "ایده پروژه (حداکثر ۵۰۰ حرف)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      IDEA: ${{ inputs.idea }}
+    steps:
+      - name: Manager and Researcher
+        run: |
+          mkdir -p out
+          IDEA="${IDEA:0:500}"
+
+          call_model() {
+            local system="$1" user="$2" outfile="$3"
+            jq -n --arg s "$system" --arg u "$user" \
+              '{model:"openai/gpt-oss-120b",reasoning_effort:"low",max_tokens:1500,messages:[{role:"system",content:$s},{role:"user",content:$u}]}' > req.json
+            for i in 1 2 3 4; do
+              code=$(curl -s -A "agent-factory" -o resp.json -w "%{http_code}" \
+                https://api.groq.com/openai/v1/chat/completions \
+                -H "Authorization: Bearer $GROQ_API_KEY" \
+                -H "Content-Type: application/json" -d @req.json)
+              if [ "$code" = "200" ]; then
+                jq -r '.choices[0].message.content' resp.json > "$outfile"
+                [ -s "$outfile" ] && return 0
+                echo "Empty answer"; return 1
+              fi
+              echo "Attempt $i failed: HTTP $code"
+              if [ "$code" = "429" ]; then sleep 30; else cat resp.json; return 1; fi
+            done
+            return 1
+          }
+
+          echo "===== Manager ====="
+          call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. فقط فارسی و حداکثر ۱۵ خط." "$IDEA" out/plan.md
+          cat out/plan.md
+
+          sleep 20
+          PLAN=$(head -c 3000 out/plan.md)
+
+          echo "===== Researcher ====="
+          call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) یک پشته فناوری پیشنهادی واحد و ساده (فقط یکی، با دلیل کوتاه) ۳) ریسک‌ها. حداکثر ۲۵ خط." "ایده: $IDEA
+
+          برنامه:
+          $PLAN" out/research.md
+          cat out/research.md
+
+      - name: Save outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-output
+          path: out/
+          if-no-files-found: ignore
