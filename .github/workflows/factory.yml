@@ -8,7 +8,7 @@ on:
         required: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   factory:
@@ -18,6 +18,8 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       IDEA: ${{ inputs.idea }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Run agents
         run: |
           mkdir -p out
@@ -54,7 +56,7 @@ jobs:
           html_ok() { grep -qi "</html>" "$1" && grep -qi "localStorage" "$1"; }
 
           RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید و داخل WebView کار کند."
-          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. قوانین اجباری: هرگز از prompt و confirm و alert استفاده نکن چون در WebView اندروید کار نمی‌کنند؛ ویرایش را داخل خود صفحه انجام بده (متن یادداشت به یک کادر متن تبدیل شود و دکمه‌های ذخیره و لغو داشته باشد). متن واردشده توسط کاربر را فقط با textContent در صفحه بگذار، نه innerHTML. شناسه هر یادداشت را به‌صورت رشته نگه دار. دکمه‌های ویرایش و حذف را با متن فارسی روشن در یک ردیف جدا زیر متن یادداشت بگذار تا روی متن نیفتند. $RULE"
+          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. قوانین اجباری: هرگز از prompt و confirm و alert استفاده نکن چون در WebView اندروید کار نمی‌کنند؛ ویرایش را داخل خود صفحه انجام بده. متن واردشده توسط کاربر را فقط با textContent در صفحه بگذار، نه innerHTML. شناسه هر رکورد را به‌صورت رشته نگه دار. دکمه‌های ویرایش و حذف را با متن فارسی روشن در یک ردیف جدا زیر متن رکورد بگذار. قوانین ظاهر: در CSS بنویس *{box-sizing:border-box} و برای body و همه‌ی بخش‌های اصلی max-width:100% تا هیچ چیز از عرض صفحه بیرون نزند و افقی اسکرول نشود؛ از ارقام لاتین استفاده کن و فقط یک دکمه اعشار بگذار؛ هر خطا مثل تقسیم بر صفر یا ورودی نامعتبر را با پیام کوتاه فارسی نشان بده و هرگز Infinity یا NaN نمایش نده؛ عبارت‌های ریاضی را داخل عنصری با direction:ltr نمایش بده. $RULE"
 
           echo "===== Manager ====="
           call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. حداکثر ۱۵ خط. $RULE" "$IDEA" out/1-plan.md 1200
@@ -83,7 +85,7 @@ jobs:
             HTMLTXT=$(head -c 6000 out/index.html)
             echo "===== Tester (round $ROUND) ====="
             sleep 60
-            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده (مثل ویرایش یا حذف یا ذخیره)، باگ‌های جاوااسکریپت، مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر، استفاده از prompt یا confirm یا alert، و درج متن کاربر با innerHTML. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
+            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده، باگ‌های جاوااسکریپت، مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر یا بیرون‌زدن از عرض صفحه، نمایش Infinity یا NaN، استفاده از prompt یا confirm یا alert، و درج متن کاربر با innerHTML. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
             cat "out/5-test-$ROUND.md"
             if head -c 30 "out/5-test-$ROUND.md" | grep -qiE '^[[:space:]]*OK'; then break; fi
             if [ "$ROUND" -ge 3 ]; then break; fi
@@ -116,6 +118,7 @@ jobs:
           if grep -Eqi "src=\"https?://|href=\"https?://" out/index.html; then echo "WARNING: external URL found"; else echo "OK: no external URLs"; fi
           if grep -Eq "(^|[^A-Za-z.])(prompt|confirm|alert)\(" out/index.html; then echo "WARNING: prompt/confirm/alert used (may not work in the APK)"; else echo "OK: no prompt/confirm/alert"; fi
           if grep -q "innerHTML" out/index.html; then echo "WARNING: innerHTML used"; else echo "OK: no innerHTML"; fi
+          if grep -qi "box-sizing" out/index.html; then echo "OK: box-sizing set"; else echo "WARNING: no box-sizing (layout may overflow)"; fi
 
       - name: Smoke test
         continue-on-error: true
@@ -131,18 +134,7 @@ jobs:
           const dom = new JSDOM(html, { runScripts: 'dangerously', virtualConsole: vc, url: 'http://localhost/' });
           const d = dom.window.document;
           const names = () => [...d.querySelectorAll('button')].map(b => b.textContent.trim()).join(' | ');
-          console.log('buttons before add:', names());
-          const ta = d.querySelector('textarea') || d.querySelector('input[type=text]') || d.querySelector('input');
-          const btn = d.querySelector('button');
-          if (ta && btn) {
-            ta.value = 'smoke-test-note';
-            btn.click();
-            console.log('localStorage items after add:', dom.window.localStorage.length);
-            console.log('page shows the note:', d.body.textContent.includes('smoke-test-note'));
-            console.log('buttons after add:', names());
-          } else {
-            console.log('WARNING: no input or button found');
-          }
+          console.log('buttons:', names());
           console.log('JS errors:', errors.length);
           errors.forEach(e => console.log(' -', e.slice(0, 200)));
           JS
@@ -155,3 +147,39 @@ jobs:
           name: factory-output
           path: out/
           if-no-files-found: ignore
+
+      - name: Save to repository
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ -s out/index.html ]; then
+            D="projects/run-${{ github.run_number }}"
+            mkdir -p "$D"
+            cp out/index.html "$D/index.html"
+            cp out/*.md "$D/" 2>/dev/null || true
+            printf '%s\n' "$IDEA" > "$D/idea.txt"
+            git config user.name "agent-factory-bot"
+            git config user.email "agent-factory-bot@users.noreply.github.com"
+            git add projects
+            git commit -m "Factory run ${{ github.run_number }}: add project" || echo "nothing to commit"
+            git push || echo "WARNING: push failed"
+          else
+            echo "No index.html to save"
+          fi
+
+      - name: Notify Telegram
+        if: always()
+        continue-on-error: true
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ "$JOB_STATUS" = "success" ]; then ICON="✅ کارخانه تمام شد"; else ICON="❌ اجرا ناموفق بود"; fi
+          REVIEW=$(head -c 700 out/7-review.md 2>/dev/null || echo "گزارش Reviewer موجود نیست")
+          LINK="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          MSG=$(printf '%s\nایده: %s\n\nنتیجه Reviewer:\n%s\n\nلینک اجرا و فایل‌ها:\n%s' "$ICON" "${IDEA:0:200}" "$REVIEW" "$LINK")
+          curl -s -o /dev/null -w "telegram http: %{http_code}\n" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${MSG}"
