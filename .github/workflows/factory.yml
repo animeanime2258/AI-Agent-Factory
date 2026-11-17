@@ -42,18 +42,18 @@ jobs:
             return 1
           }
 
+          RULE="قید ثابت پروژه: خروجی نهایی باید فقط یک وب‌اپ ایستا باشد (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، و کاملاً رایگان. ذخیره داده فقط با localStorage. پروژه باید روی مرورگر گوشی اندروید کار کند."
+
           echo "===== Manager ====="
-          call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. فقط فارسی و حداکثر ۱۵ خط." "$IDEA" out/plan.md
+          call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. فقط فارسی و حداکثر ۱۵ خط. $RULE" "$IDEA" out/plan.md
           cat out/plan.md
 
           sleep 20
           PLAN=$(head -c 3000 out/plan.md)
+          USER2=$(printf 'ایده: %s\n\nبرنامه:\n%s' "$IDEA" "$PLAN")
 
           echo "===== Researcher ====="
-          call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) یک پشته فناوری پیشنهادی واحد و ساده (فقط یکی، با دلیل کوتاه) ۳) ریسک‌ها. حداکثر ۲۵ خط." "ایده: $IDEA
-
-          برنامه:
-          $PLAN" out/research.md
+          call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) ساختار پیشنهادی صفحه‌ها و قابلیت‌ها و نحوه ذخیره داده با localStorage (فناوری را عوض نکن) ۳) ریسک‌ها. حداکثر ۲۵ خط. $RULE" "$USER2" out/research.md
           cat out/research.md
 
       - name: Save outputs
