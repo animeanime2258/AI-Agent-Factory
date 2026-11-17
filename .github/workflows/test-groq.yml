@@ -18,7 +18,7 @@ jobs:
             https://api.groq.com/openai/v1/chat/completions \
             -H "Authorization: Bearer $GROQ_API_KEY" \
             -H "Content-Type: application/json" \
-            -d '{"model":"llama-3.3-70b-versatile","messages":[{"role":"user","content":"یک جمله کوتاه فارسی بگو."}],"max_tokens":100}')
+            -d '{"model":"openai/gpt-oss-120b","reasoning_effort":"low","messages":[{"role":"user","content":"یک جمله کوتاه فارسی بگو."}],"max_tokens":500}')
           echo "HTTP status: $code"
           echo "--- limits ---"
           grep -i "x-ratelimit" headers.txt || true
