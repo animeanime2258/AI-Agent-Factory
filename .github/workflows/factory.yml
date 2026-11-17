@@ -13,7 +13,7 @@ permissions:
 jobs:
   factory:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       IDEA: ${{ inputs.idea }}
@@ -22,6 +22,14 @@ jobs:
         run: |
           mkdir -p out
           IDEA="${IDEA:0:500}"
+
+          cat > extract.py <<'PY'
+          import re, sys
+          t = open(sys.argv[1], encoding='utf-8').read()
+          m = re.search(r'```(?:html|HTML)?\s*\n(.*?)(```|\Z)', t, re.S)
+          html = m.group(1) if m else t
+          open(sys.argv[2], 'w', encoding='utf-8').write(html)
+          PY
 
           call_model() {
             local system="$1" user="$2" outfile="$3" maxtok="$4"
@@ -43,7 +51,10 @@ jobs:
             return 1
           }
 
+          html_ok() { grep -qi "</html>" "$1" && grep -qi "localStorage" "$1"; }
+
           RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید کار کند."
+          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. $RULE"
 
           echo "===== Manager ====="
           call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. حداکثر ۱۵ خط. $RULE" "$IDEA" out/1-plan.md 1200
@@ -62,23 +73,78 @@ jobs:
           cat out/3-architecture.md
           sleep 45
 
-          ARCH=$(head -c 1500 out/3-architecture.md)
+          ARCH=$(head -c 1200 out/3-architecture.md)
           echo "===== Developer ====="
-          call_model "تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. $RULE" "$(printf 'ایده: %s\n\nمعماری:\n%s' "$IDEA" "$ARCH")" out/4-developer-raw.md 4000
+          call_model "$DEVSYS" "$(printf 'ایده: %s\n\nمعماری:\n%s' "$IDEA" "$ARCH")" out/4-developer-raw.md 4000
+          python3 extract.py out/4-developer-raw.md out/index.html
 
-          python3 - <<'PY'
-          import re
-          t = open('out/4-developer-raw.md', encoding='utf-8').read()
-          m = re.search(r'```(?:html|HTML)?\s*\n(.*?)(```|\Z)', t, re.S)
-          html = m.group(1) if m else t
-          open('out/index.html', 'w', encoding='utf-8').write(html)
-          PY
+          ROUND=1
+          while true; do
+            HTMLTXT=$(head -c 6000 out/index.html)
+            echo "===== Tester (round $ROUND) ====="
+            sleep 60
+            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده (مثل ویرایش یا حذف یا ذخیره)، باگ‌های جاوااسکریپت، و مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
+            cat "out/5-test-$ROUND.md"
+            if head -c 30 "out/5-test-$ROUND.md" | grep -qiE '^[[:space:]]*OK'; then break; fi
+            if [ "$ROUND" -ge 3 ]; then break; fi
+            ISSUES=$(head -c 1000 "out/5-test-$ROUND.md")
+            echo "===== Developer fix (round $ROUND) ====="
+            sleep 60
+            call_model "$DEVSYS" "$(printf 'معماری:\n%s\n\nمشکل‌هایی که باید رفع شوند:\n%s\n\nکد فعلی:\n%s\n\nنسخه کامل و اصلاح‌شده index.html را بنویس.' "$ARCH" "$ISSUES" "$HTMLTXT")" out/6-fix-raw.md 3500 || { echo "Fix call failed"; break; }
+            python3 extract.py out/6-fix-raw.md out/index.candidate.html
+            if html_ok out/index.candidate.html; then
+              mv out/index.candidate.html out/index.html
+              echo "Fix applied"
+            else
+              echo "WARNING: fix incomplete, keeping previous version"
+              break
+            fi
+            ROUND=$((ROUND+1))
+          done
+
+          echo "===== Reviewer ====="
+          sleep 45
+          LAST=$(ls out/5-test-*.md 2>/dev/null | sort | tail -1)
+          if [ -n "$LAST" ]; then LASTTXT=$(head -c 1500 "$LAST"); else LASTTXT="گزارشی نیست"; fi
+          call_model "تو Reviewer Agent هستی. بر اساس معماری و گزارش آخرین تست، یک جمع‌بندی کوتاه فارسی (حداکثر ۸ خط) بنویس: قابلیت‌های انجام‌شده، مشکل‌های باقی‌مانده، و نتیجه نهایی «قبول» یا «نیاز به اصلاح»." "$(printf 'معماری:\n%s\n\nگزارش آخرین تست:\n%s' "$ARCH" "$LASTTXT")" out/7-review.md 700 || echo "Reviewer failed"
+          cat out/7-review.md 2>/dev/null || true
 
           echo "===== Sanity checks ====="
           echo "size (bytes): $(wc -c < out/index.html)"
           grep -qi "</html>" out/index.html && echo "OK: closing html tag found" || echo "WARNING: no closing html tag (maybe truncated)"
           grep -qi "localStorage" out/index.html && echo "OK: uses localStorage" || echo "WARNING: no localStorage"
           if grep -Eqi "src=\"https?://|href=\"https?://" out/index.html; then echo "WARNING: external URL found"; else echo "OK: no external URLs"; fi
+
+      - name: Smoke test
+        continue-on-error: true
+        run: |
+          npm install --no-save jsdom > /dev/null 2>&1 || { echo "jsdom install failed"; exit 1; }
+          cat > smoke.js <<'JS'
+          const { JSDOM, VirtualConsole } = require('jsdom');
+          const fs = require('fs');
+          const html = fs.readFileSync('out/index.html', 'utf8');
+          const errors = [];
+          const vc = new VirtualConsole();
+          vc.on('jsdomError', e => errors.push(String((e && e.message) || e)));
+          const dom = new JSDOM(html, { runScripts: 'dangerously', virtualConsole: vc, url: 'http://localhost/' });
+          const d = dom.window.document;
+          const names = () => [...d.querySelectorAll('button')].map(b => b.textContent.trim()).join(' | ');
+          console.log('buttons before add:', names());
+          const ta = d.querySelector('textarea') || d.querySelector('input[type=text]') || d.querySelector('input');
+          const btn = d.querySelector('button');
+          if (ta && btn) {
+            ta.value = 'smoke-test-note';
+            btn.click();
+            console.log('localStorage items after add:', dom.window.localStorage.length);
+            console.log('page shows the note:', d.body.textContent.includes('smoke-test-note'));
+            console.log('buttons after add:', names());
+          } else {
+            console.log('WARNING: no input or button found');
+          }
+          console.log('JS errors:', errors.length);
+          errors.forEach(e => console.log(' -', e.slice(0, 200)));
+          JS
+          node smoke.js | tee out/smoke.txt
 
       - name: Save outputs
         if: always()
