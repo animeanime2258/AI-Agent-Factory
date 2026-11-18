@@ -2,6 +2,17 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      app_name:
+        description: "اسم برنامه (مثلاً: لیست کارها)"
+        required: true
+        default: "Factory App"
+      icon:
+        description: "اسم فایل آیکون در پوشه icons (مثلاً tasks.png). خالی = آیکون خودکار"
+        required: false
+      project:
+        description: "شماره پوشه پروژه (مثلاً 9 برای projects/run-9). خالی = آخرین اجرای موفق Factory"
+        required: false
 
 permissions:
   contents: read
@@ -14,16 +25,33 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      APP_NAME: ${{ inputs.app_name }}
+      ICON: ${{ inputs.icon }}
+      PROJECT: ${{ inputs.project }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Get index.html
         run: |
           mkdir -p in
-          RUNID=$(gh run list --workflow=factory.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId' || true)
-          echo "Latest successful Factory run: ${RUNID:-none}"
-          if [ -n "$RUNID" ] && gh run download "$RUNID" -n factory-output -D in && [ -s in/index.html ]; then
-            echo "SOURCE: Factory run $RUNID"
-          else
-            echo "WARNING: using built-in sample page (Factory output not found)"
+          SRC=""
+          if [ -n "$PROJECT" ]; then
+            if echo "$PROJECT" | grep -qE '^[0-9]+$' && [ -s "projects/run-$PROJECT/index.html" ]; then
+              cp "projects/run-$PROJECT/index.html" in/index.html
+              SRC="projects/run-$PROJECT"
+            else
+              echo "WARNING: projects/run-$PROJECT/index.html not found, falling back to latest Factory run"
+            fi
+          fi
+          if [ -z "$SRC" ]; then
+            RUNID=$(gh run list --workflow=factory.yml --status=success --limit 1 --json databaseId -q '.[0].databaseId' || true)
+            echo "Latest successful Factory run: ${RUNID:-none}"
+            if [ -n "$RUNID" ] && gh run download "$RUNID" -n factory-output -D in && [ -s in/index.html ]; then
+              SRC="Factory run $RUNID"
+            fi
+          fi
+          if [ -z "$SRC" ]; then
+            echo "WARNING: using built-in sample page (no Factory output found)"
             cat > in/index.html <<'EOF'
           <!doctype html>
           <html lang="fa" dir="rtl">
@@ -45,7 +73,9 @@ jobs:
           </body>
           </html>
           EOF
+            SRC="sample page"
           fi
+          echo "SOURCE: $SRC"
           echo "index.html size: $(wc -c < in/index.html) bytes"
 
       - uses: actions/setup-java@v4
@@ -59,8 +89,14 @@ jobs:
 
       - name: Create Android project
         run: |
-          mkdir -p apk/app/src/main/java/com/factory/app apk/app/src/main/assets
+          mkdir -p apk/app/src/main/java/com/factory/app apk/app/src/main/assets apk/app/src/main/res/values
           cp in/index.html apk/app/src/main/assets/index.html
+
+          NAME="${APP_NAME:-Factory App}"
+          PKG="com.factory.a$(printf '%s' "$NAME" | sha1sum | cut -c1-8)"
+          echo "App name: $NAME"
+          echo "Package id: $PKG"
+
           cd apk
 
           cat > settings.gradle <<'EOF'
@@ -99,7 +135,7 @@ jobs:
               namespace 'com.factory.app'
               compileSdk 34
               defaultConfig {
-                  applicationId 'com.factory.app'
+                  applicationId 'PKG_PLACEHOLDER'
                   minSdk 24
                   targetSdk 34
                   versionCode 1
@@ -111,12 +147,14 @@ jobs:
               }
           }
           EOF
+          sed -i "s/PKG_PLACEHOLDER/$PKG/" app/build.gradle
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
-                  android:label="Factory App"
+                  android:label="@string/app_name"
+                  android:icon="@mipmap/ic_launcher"
                   android:allowBackup="false"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true">
@@ -165,6 +203,107 @@ jobs:
               }
           }
           EOF
+
+      - name: Create app name and icon
+        run: |
+          pip install pillow --quiet --break-system-packages 2>/dev/null || pip install pillow --quiet 2>/dev/null || true
+          python3 - <<'PY'
+          import os, hashlib, zlib, struct, shutil
+          from xml.sax.saxutils import escape
+
+          name = (os.environ.get('APP_NAME') or '').strip() or 'Factory App'
+
+          # app name resource
+          safe = escape(name).replace("'", "\\'").replace('"', '\\"')
+          if safe.startswith('@') or safe.startswith('?'):
+              safe = '\\' + safe
+          os.makedirs('apk/app/src/main/res/values', exist_ok=True)
+          open('apk/app/src/main/res/values/strings.xml', 'w', encoding='utf-8').write(
+              '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">'
+              + safe + '</string>\n</resources>\n')
+
+          h = hashlib.sha1(name.encode('utf-8')).hexdigest()
+          r, g, b = [60 + int(h[i:i+2], 16) % 130 for i in (0, 2, 4)]
+          size = 192
+          out = 'apk/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'
+          os.makedirs(os.path.dirname(out), exist_ok=True)
+
+          def fallback_png():
+              rows = []
+              for y in range(size):
+                  row = bytearray([0])
+                  for x in range(size):
+                      inside = 56 <= x < 136 and 56 <= y < 136
+                      row += bytes((255, 255, 255, 255) if inside else (r, g, b, 255))
+                  rows.append(bytes(row))
+              raw = b''.join(rows)
+              def chunk(t, d):
+                  c = struct.pack('>I', len(d)) + t + d
+                  return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+              png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)) \
+                    + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+              open(out, 'wb').write(png)
+              print('icon: fallback png')
+
+          def auto_icon():
+              try:
+                  from PIL import Image, ImageDraw, ImageFont
+                  img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+                  d = ImageDraw.Draw(img)
+                  d.rounded_rectangle([0, 0, size - 1, size - 1], radius=40, fill=(r, g, b, 255))
+                  letter = name[0]
+                  font = None
+                  for p in ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+                            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf']:
+                      if os.path.exists(p):
+                          font = ImageFont.truetype(p, 110)
+                          break
+                  if font is not None:
+                      bb = d.textbbox((0, 0), letter, font=font)
+                      w, hh = bb[2] - bb[0], bb[3] - bb[1]
+                      d.text(((size - w) / 2 - bb[0], (size - hh) / 2 - bb[1]), letter, font=font, fill=(255, 255, 255, 255))
+                  else:
+                      d.rectangle([56, 56, 136, 136], fill=(255, 255, 255, 255))
+                  img.save(out)
+                  print('icon: automatic', 'with letter' if font is not None else 'without letter')
+              except Exception as e:
+                  print('pillow failed:', e)
+                  fallback_png()
+
+          def use_custom(path):
+              try:
+                  from PIL import Image
+                  im = Image.open(path).convert('RGBA')
+                  w, hh = im.size
+                  s = min(w, hh)
+                  left, top = (w - s) // 2, (hh - s) // 2
+                  im = im.crop((left, top, left + s, top + s)).resize((size, size), Image.LANCZOS)
+                  im.save(out)
+                  print('icon: custom image', path, 'resized from', w, 'x', hh)
+                  return True
+              except Exception as e:
+                  print('custom icon via pillow failed:', e)
+                  if path.lower().endswith('.png'):
+                      shutil.copyfile(path, out)
+                      print('icon: custom png copied as is')
+                      return True
+                  return False
+
+          icon_name = os.path.basename((os.environ.get('ICON') or '').strip())
+          custom = ''
+          if icon_name:
+              for cand in (os.path.join('icons', icon_name), icon_name):
+                  if os.path.isfile(cand):
+                      custom = cand
+                      break
+              if not custom:
+                  print('WARNING: icon file not found:', icon_name, '- using automatic icon')
+
+          if not (custom and use_custom(custom)):
+              auto_icon()
+          PY
+          ls -l apk/app/src/main/res/mipmap-xxxhdpi/ apk/app/src/main/res/values/
+          cat apk/app/src/main/res/values/strings.xml
 
       - name: Install Android SDK parts
         run: |
