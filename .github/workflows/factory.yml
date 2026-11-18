@@ -23,7 +23,7 @@ jobs:
       - name: Run agents
         run: |
           mkdir -p out
-          IDEA="${IDEA:0:500}"
+          IDEA=$(python3 -c "import os;print(os.environ['IDEA'][:500])")
 
           cat > extract.py <<'PY'
           import re, sys
@@ -176,10 +176,23 @@ jobs:
           JOB_STATUS: ${{ job.status }}
         run: |
           if [ "$JOB_STATUS" = "success" ]; then ICON="✅ کارخانه تمام شد"; else ICON="❌ اجرا ناموفق بود"; fi
-          REVIEW=$(head -c 700 out/7-review.md 2>/dev/null || echo "گزارش Reviewer موجود نیست")
           LINK="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          MSG=$(printf '%s\nایده: %s\n\nنتیجه Reviewer:\n%s\n\nلینک اجرا و فایل‌ها:\n%s' "$ICON" "${IDEA:0:200}" "$REVIEW" "$LINK")
-          curl -s -o /dev/null -w "telegram http: %{http_code}\n" \
-            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${TG_CHAT}" \
-            --data-urlencode "text=${MSG}"
+          export ICON LINK
+          python3 - <<'PY'
+          import os
+          def rd(p, n):
+              try:
+                  return open(p, encoding='utf-8', errors='ignore').read()[:n]
+              except Exception:
+                  return ''
+          review = rd('out/7-review.md', 600) or 'گزارش Reviewer موجود نیست'
+          idea = os.environ.get('IDEA', '')[:200]
+          msg = os.environ['ICON'] + '\nایده: ' + idea + '\n\nنتیجه Reviewer:\n' + review + '\n\nلینک اجرا و فایل‌ها:\n' + os.environ['LINK']
+          open('msg.txt', 'w', encoding='utf-8').write(msg[:3500])
+          PY
+          code=$(curl -s -o resp.json -w "%{http_code}" "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text@msg.txt")
+          echo "telegram http: $code - $(jq -r '.description // "ok"' resp.json)"
+          if [ "$code" != "200" ]; then
+            code2=$(curl -s -o resp2.json -w "%{http_code}" "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=Factory finished with status: ${JOB_STATUS}. Link: ${LINK}")
+            echo "fallback http: $code2"
+          fi
