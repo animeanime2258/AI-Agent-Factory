@@ -1,0 +1,36 @@
+name: Test Telegram
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: Send test messages
+        run: |
+          [ -n "$TG_TOKEN" ] && echo "token secret: present" || echo "token secret: EMPTY"
+          echo "chat id length: ${#TG_CHAT}"
+
+          send() {
+            code=$(curl -s -o resp.json -w "%{http_code}" \
+              "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TG_CHAT}" \
+              --data-urlencode "text=$1")
+            echo "[$2] http $code - $(jq -r '.description // "ok"' resp.json)"
+          }
+
+          send "test 1: plain english" "1-english"
+          send "تست ۲: متن کامل فارسی" "2-persian-whole"
+
+          CUT=$(printf 'سلام دنیا' | head -c 7)
+          send "$CUT" "3-persian-cut-mid-character"
+
+          SAFE=$(printf 'سلام دنیا' | head -c 7 | iconv -f UTF-8 -t UTF-8 -c)
+          send "$SAFE" "4-persian-cut-sanitized"
