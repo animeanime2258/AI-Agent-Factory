@@ -13,7 +13,7 @@ permissions:
 jobs:
   factory:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       IDEA: ${{ inputs.idea }}
@@ -56,7 +56,7 @@ jobs:
           html_ok() { grep -qi "</html>" "$1" && grep -qi "localStorage" "$1"; }
 
           RULE="قید ثابت پروژه: خروجی نهایی فقط یک وب‌اپ ایستا است (یک فایل index.html با HTML و CSS و جاوااسکریپت ساده). بدون سرور، بدون پایگاه داده بیرونی، بدون Firebase یا هر سرویس و حساب بیرونی، بدون کتابخانه یا فریمورک نیازمند Build، بدون CDN و فونت و تصویر آنلاین، و کاملاً رایگان. ذخیره داده فقط با localStorage. باید روی مرورگر گوشی اندروید و داخل WebView کار کند."
-          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. قوانین اجباری: هرگز از prompt و confirm و alert استفاده نکن چون در WebView اندروید کار نمی‌کنند؛ ویرایش را داخل خود صفحه انجام بده. متن واردشده توسط کاربر را فقط با textContent در صفحه بگذار، نه innerHTML. شناسه هر رکورد را به‌صورت رشته نگه دار. دکمه‌های ویرایش و حذف را با متن فارسی روشن در یک ردیف جدا زیر متن رکورد بگذار. قوانین ظاهر: در CSS بنویس *{box-sizing:border-box} و برای body و همه‌ی بخش‌های اصلی max-width:100% تا هیچ چیز از عرض صفحه بیرون نزند و افقی اسکرول نشود؛ از ارقام لاتین استفاده کن و فقط یک دکمه اعشار بگذار؛ هر خطا مثل تقسیم بر صفر یا ورودی نامعتبر را با پیام کوتاه فارسی نشان بده و هرگز Infinity یا NaN نمایش نده؛ عبارت‌های ریاضی را داخل عنصری با direction:ltr نمایش بده. $RULE"
+          DEVSYS="تو Developer Agent هستی. فقط کد کامل و قابل اجرای فایل index.html را بنویس، داخل یک بلوک کد html و بدون هیچ توضیح اضافه. رابط فارسی و راست‌چین، مناسب موبایل، کد کوتاه و ساده و بدون خطا. همه‌ی معیارهای پذیرش داده‌شده را حتماً رعایت کن. قوانین اجباری: هرگز از prompt و confirm و alert استفاده نکن چون در WebView اندروید کار نمی‌کنند؛ ویرایش را داخل خود صفحه انجام بده. متن واردشده توسط کاربر را فقط با textContent در صفحه بگذار، نه innerHTML. شناسه هر رکورد را به‌صورت رشته نگه دار. دکمه‌های ویرایش و حذف را با متن فارسی روشن در یک ردیف جدا زیر متن رکورد بگذار. قوانین ظاهر: در CSS بنویس *{box-sizing:border-box} و برای body و همه‌ی بخش‌های اصلی max-width:100% تا هیچ چیز از عرض صفحه بیرون نزند و افقی اسکرول نشود؛ هر خطا یا ورودی نامعتبر را با پیام کوتاه فارسی نشان بده و هرگز Infinity یا NaN نمایش نده؛ عبارت‌های ریاضی را داخل عنصری با direction:ltr نمایش بده. $RULE"
 
           echo "===== Manager ====="
           call_model "تو Manager Agent هستی. برای ایده کاربر یک برنامه کوتاه ۵ مرحله‌ای به فارسی بنویس. حداکثر ۱۵ خط. $RULE" "$IDEA" out/1-plan.md 1200
@@ -64,35 +64,42 @@ jobs:
           sleep 25
 
           PLAN=$(head -c 1500 out/1-plan.md)
+          echo "===== Product (acceptance criteria) ====="
+          call_model "تو Product Agent هستی. فهرست معیارهای پذیرش شماره‌دار فارسی بنویس (حداکثر ۸ مورد، هر مورد یک خط کوتاه و قابل آزمایش). هر ویژگی‌ای که کاربر در ایده صریح گفته باشد (مثل نوع ارقام، ممیز، محاسبه زنجیره‌ای، ذخیره‌سازی) باید یک معیار جدا بگیرد. چند معیار عمومی هم اضافه کن: بدون خطای جاوااسکریپت، جا شدن در عرض صفحه، بدون سرویس بیرونی. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s' "$IDEA" "$PLAN")" out/1b-acceptance.md 900
+          cat out/1b-acceptance.md
+          sleep 30
+
+          ACC=$(head -c 1200 out/1b-acceptance.md)
           echo "===== Researcher ====="
           call_model "تو Researcher Agent هستی. گزارش سه‌بخشی به فارسی بنویس: ۱) کاربران و نیازها ۲) صفحه‌ها و قابلیت‌های پیشنهادی و نحوه ذخیره داده با localStorage (فناوری را عوض نکن) ۳) ریسک‌ها. حداکثر ۲۰ خط. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s' "$IDEA" "$PLAN")" out/2-research.md 1500
           cat out/2-research.md
           sleep 30
 
-          RESEARCH=$(head -c 1500 out/2-research.md)
+          RESEARCH=$(head -c 1200 out/2-research.md)
           echo "===== Architect ====="
-          call_model "تو Architect Agent هستی. ساختار نهایی برنامه را به فارسی بنویس: فهرست فایل‌ها (فقط index.html)، بخش‌های صفحه، نام کلید localStorage، فهرست تابع‌های جاوااسکریپت با یک خط توضیح. حداکثر ۲۰ خط. ویرایش و حذف باید داخل خود صفحه باشند، نه با پنجره‌های prompt و confirm. $RULE" "$(printf 'ایده: %s\n\nبرنامه:\n%s\n\nگزارش:\n%s' "$IDEA" "$PLAN" "$RESEARCH")" out/3-architecture.md 1500
+          call_model "تو Architect Agent هستی. ساختار نهایی برنامه را به فارسی بنویس: فهرست فایل‌ها (فقط index.html)، بخش‌های صفحه، نام کلید localStorage، فهرست تابع‌های جاوااسکریپت با یک خط توضیح. حداکثر ۲۰ خط. همه‌ی معیارهای پذیرش را پوشش بده. ویرایش و حذف باید داخل خود صفحه باشند، نه با پنجره‌های prompt و confirm. $RULE" "$(printf 'ایده: %s\n\nمعیارهای پذیرش:\n%s\n\nبرنامه:\n%s\n\nگزارش:\n%s' "$IDEA" "$ACC" "$PLAN" "$RESEARCH")" out/3-architecture.md 1500
           cat out/3-architecture.md
           sleep 45
 
           ARCH=$(head -c 1200 out/3-architecture.md)
           echo "===== Developer ====="
-          call_model "$DEVSYS" "$(printf 'ایده: %s\n\nمعماری:\n%s' "$IDEA" "$ARCH")" out/4-developer-raw.md 4000
+          call_model "$DEVSYS" "$(printf 'ایده: %s\n\nمعیارهای پذیرش:\n%s\n\nمعماری:\n%s' "$IDEA" "$ACC" "$ARCH")" out/4-developer-raw.md 4000
           python3 extract.py out/4-developer-raw.md out/index.html
 
           ROUND=1
           while true; do
-            HTMLTXT=$(head -c 6000 out/index.html)
+            HTMLTEST=$(head -c 9000 out/index.html)
+            HTMLFIX=$(head -c 6000 out/index.html)
             echo "===== Tester (round $ROUND) ====="
             sleep 60
-            call_model "تو Tester Agent هستی. کد index.html را با معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: قابلیت‌های جاافتاده، باگ‌های جاوااسکریپت، مشکل‌های ظاهری مثل روی‌هم‌افتادن عناصر یا بیرون‌زدن از عرض صفحه، نمایش Infinity یا NaN، استفاده از prompt یا confirm یا alert، و درج متن کاربر با innerHTML. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معماری:\n%s\n\nکد:\n%s' "$ARCH" "$HTMLTXT")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
+            call_model "تو Tester Agent هستی. کد index.html را با معیارهای پذیرش و معماری مقایسه کن و فقط مشکل‌های مهم و واقعی را به‌صورت فهرست شماره‌دار فارسی بنویس: معیارهای برآورده‌نشده، باگ‌های جاوااسکریپت، مشکل‌های ظاهری مثل بیرون‌زدن از عرض صفحه، نمایش Infinity یا NaN، استفاده از prompt یا confirm یا alert، و درج متن کاربر با innerHTML. اگر کد در انتها ناقص بریده شده، فقط درباره بخش دیده‌شده قضاوت کن و بخش دیده‌نشده را ایراد حساب نکن. حداکثر ۸ مورد. اگر هیچ مشکل مهمی نیست فقط یک کلمه بنویس: OK" "$(printf 'معیارهای پذیرش:\n%s\n\nمعماری:\n%s\n\nکد:\n%s' "$ACC" "${ARCH:0:800}" "$HTMLTEST")" "out/5-test-$ROUND.md" 900 || { echo "Tester failed"; break; }
             cat "out/5-test-$ROUND.md"
             if head -c 30 "out/5-test-$ROUND.md" | grep -qiE '^[[:space:]]*OK'; then break; fi
             if [ "$ROUND" -ge 3 ]; then break; fi
             ISSUES=$(head -c 1000 "out/5-test-$ROUND.md")
             echo "===== Developer fix (round $ROUND) ====="
             sleep 60
-            call_model "$DEVSYS" "$(printf 'معماری:\n%s\n\nمشکل‌هایی که باید رفع شوند:\n%s\n\nکد فعلی:\n%s\n\nنسخه کامل و اصلاح‌شده index.html را بنویس.' "$ARCH" "$ISSUES" "$HTMLTXT")" out/6-fix-raw.md 3500 || { echo "Fix call failed"; break; }
+            call_model "$DEVSYS" "$(printf 'معیارهای پذیرش:\n%s\n\nمشکل‌هایی که باید رفع شوند:\n%s\n\nکد فعلی:\n%s\n\nنسخه کامل و اصلاح‌شده index.html را بنویس.' "${ACC:0:900}" "$ISSUES" "$HTMLFIX")" out/6-fix-raw.md 3500 || { echo "Fix call failed"; break; }
             python3 extract.py out/6-fix-raw.md out/index.candidate.html
             if html_ok out/index.candidate.html; then
               mv out/index.candidate.html out/index.html
@@ -108,7 +115,7 @@ jobs:
           sleep 45
           LAST=$(ls out/5-test-*.md 2>/dev/null | sort | tail -1)
           if [ -n "$LAST" ]; then LASTTXT=$(head -c 1500 "$LAST"); else LASTTXT="گزارشی نیست"; fi
-          call_model "تو Reviewer Agent هستی. بر اساس معماری و گزارش آخرین تست، یک جمع‌بندی کوتاه فارسی (حداکثر ۸ خط) بنویس: قابلیت‌های انجام‌شده، مشکل‌های باقی‌مانده، و نتیجه نهایی «قبول» یا «نیاز به اصلاح»." "$(printf 'معماری:\n%s\n\nگزارش آخرین تست:\n%s' "$ARCH" "$LASTTXT")" out/7-review.md 700 || echo "Reviewer failed"
+          call_model "تو Reviewer Agent هستی. بر اساس معیارهای پذیرش و گزارش آخرین تست، یک جمع‌بندی کوتاه فارسی (حداکثر ۱۰ خط) بنویس: برای هر معیار پذیرش یک خط با ✅ یا ❌ و در انتها نتیجه نهایی «قبول» یا «نیاز به اصلاح». اگر گزارش تست می‌گوید OK همه‌ی معیارها را ✅ بگذار." "$(printf 'معیارهای پذیرش:\n%s\n\nگزارش آخرین تست:\n%s' "$ACC" "$LASTTXT")" out/7-review.md 800 || echo "Reviewer failed"
           cat out/7-review.md 2>/dev/null || true
 
           echo "===== Sanity checks ====="
@@ -185,7 +192,7 @@ jobs:
                   return open(p, encoding='utf-8', errors='ignore').read()[:n]
               except Exception:
                   return ''
-          review = rd('out/7-review.md', 600) or 'گزارش Reviewer موجود نیست'
+          review = rd('out/7-review.md', 900) or 'گزارش Reviewer موجود نیست'
           idea = os.environ.get('IDEA', '')[:200]
           msg = os.environ['ICON'] + '\nایده: ' + idea + '\n\nنتیجه Reviewer:\n' + review + '\n\nلینک اجرا و فایل‌ها:\n' + os.environ['LINK']
           open('msg.txt', 'w', encoding='utf-8').write(msg[:3500])
