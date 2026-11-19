@@ -1,0 +1,101 @@
+name: Pipeline
+
+on:
+  workflow_run:
+    workflows: ["Factory", "Build APK"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  auto-build:
+    if: github.event.workflow_run.name == 'Factory' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+      RUN_NUM: ${{ github.event.workflow_run.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Name the app and start APK build
+        run: |
+          D="projects/run-$RUN_NUM"
+          if [ ! -s "$D/index.html" ]; then
+            echo "ERROR: $D/index.html not found"
+            curl -s -o /dev/null --data-urlencode "chat_id=${TG_CHAT}" \
+              --data-urlencode "text=❌ فایل برنامه برای ساخت APK پیدا نشد (run $RUN_NUM)" \
+              "https://api.telegram.org/bot${TG_TOKEN}/sendMessage"
+            exit 1
+          fi
+
+          export D
+          IDEA=$(python3 -c "import os;print(open(os.environ['D']+'/idea.txt',encoding='utf-8',errors='ignore').read()[:400])" 2>/dev/null || true)
+
+          NAME=""
+          if [ -n "$IDEA" ]; then
+            jq -n --arg u "$IDEA" '{model:"openai/gpt-oss-120b",reasoning_effort:"low",max_tokens:400,messages:[{role:"system",content:"برای برنامه‌ای که ایده‌اش داده می‌شود یک نام کوتاه فارسی حداکثر ۳ کلمه بنویس. فقط خود نام را بنویس، بدون نقطه و علامت و توضیح."},{role:"user",content:$u}]}' > req.json
+            code=$(curl -s -A "agent-factory" -o resp.json -w "%{http_code}" \
+              https://api.groq.com/openai/v1/chat/completions \
+              -H "Authorization: Bearer $GROQ_API_KEY" \
+              -H "Content-Type: application/json" -d @req.json)
+            echo "name request http: $code"
+            if [ "$code" = "200" ]; then
+              NAME=$(jq -r '.choices[0].message.content' resp.json | head -n1)
+            fi
+          fi
+          NAME=$(printf '%s' "$NAME" | python3 -c "import sys,re;t=sys.stdin.read().strip();t=re.sub(r'[^\w\s]','',t);print(t[:30].strip())")
+          if [ -z "$NAME" ]; then NAME="App $RUN_NUM"; fi
+          echo "App name: $NAME"
+
+          gh workflow run build-apk.yml --ref main -f app_name="$NAME" -f project="$RUN_NUM"
+          curl -s -o /dev/null --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=🔨 ساخت APK شروع شد: ${NAME}" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage"
+
+  send-apk:
+    if: github.event.workflow_run.name == 'Build APK'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      CONCL: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Send APK or failure notice
+        run: |
+          LINK="https://github.com/${GH_REPO}/actions/runs/${RUN_ID}"
+          if [ "$CONCL" = "success" ]; then
+            mkdir -p dl
+            gh run download "$RUN_ID" -n factory-apk -D dl
+            APK=$(ls dl/*.apk | head -n1)
+            SIZE=$(wc -c < "$APK")
+            echo "APK size: $SIZE bytes"
+            if [ "$SIZE" -gt 49000000 ]; then
+              curl -s -o /dev/null --data-urlencode "chat_id=${TG_CHAT}" \
+                --data-urlencode "text=⚠️ APK ساخته شد ولی برای تلگرام (۵۰ مگابایت) بزرگ است. لینک: ${LINK}" \
+                "https://api.telegram.org/bot${TG_TOKEN}/sendMessage"
+              exit 0
+            fi
+            code=$(curl -s -o resp.json -w "%{http_code}" \
+              "https://api.telegram.org/bot${TG_TOKEN}/sendDocument" \
+              --form-string "chat_id=${TG_CHAT}" \
+              --form-string "caption=📱 APK آماده است. لینک اجرا: ${LINK}" \
+              -F "document=@${APK};filename=app.apk")
+            echo "telegram http: $code - $(jq -r '.description // "ok"' resp.json)"
+          else
+            curl -s -o /dev/null --data-urlencode "chat_id=${TG_CHAT}" \
+              --data-urlencode "text=❌ ساخت APK ناموفق بود. لینک: ${LINK}" \
+              "https://api.telegram.org/bot${TG_TOKEN}/sendMessage"
+          fi
