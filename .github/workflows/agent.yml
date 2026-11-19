@@ -4,42 +4,36 @@ on:
   workflow_dispatch:
     inputs:
       idea:
-        description: "Your software idea"
+        description: "ایده پروژه"
         required: true
-        type: string
 
 permissions:
+  actions: write
   contents: read
 
 jobs:
-  manager:
+  forward:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IDEA: ${{ inputs.idea }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Start agent
-        env:
-          IDEA: ${{ inputs.idea }}
+      - name: Start Factory
         run: |
-          python -c 'import os; print("AI AGENT FACTORY STARTED"); print("Project idea:", os.environ["IDEA"])'
+          gh workflow run factory.yml --ref main -f idea="$IDEA"
+          echo "Factory workflow was started"
 
-      - name: Notify Telegram
-        if: always()
+      - name: Notify on failure
+        if: failure()
+        continue-on-error: true
         env:
-          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          JOB_STATUS: ${{ job.status }}
-          RUN_NUMBER: ${{ github.run_number }}
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [ "$JOB_STATUS" = "success" ]; then
-            MSG="✅ اجرای شماره ${RUN_NUMBER} با موفقیت تمام شد."
-          else
-            MSG="❌ اجرای شماره ${RUN_NUMBER} ناموفق بود. وضعیت: ${JOB_STATUS}"
-          fi
-          curl -s -o /dev/null -w "Telegram HTTP status: %{http_code}\n" \
-            -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${CHAT_ID}" \
-            --data-urlencode "text=${MSG}"
+          LINK="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -s -o /dev/null -w "telegram http: %{http_code}\n" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=❌ شروع کارخانه ناموفق بود. لینک: ${LINK}"
